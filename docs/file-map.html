@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERP app file map</title>
+<meta name="claude:search" content="A visual map of the source files behind a small Android app: which file reads which, what data passes between them, and the exact line numbers where each connection is made. Shows the build pipeline from source files to a signed APK and the runtime path of a check-in tap. Reads like an engineering datasheet or a code dependency diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d12,#e8ecf8);--dim:light-dark(#4a5168,#9aa3bd);--zone:light-dark(#eef2ff,#121830);--line:light-dark(#c9d3f5,#26305a);--cob:#1240e0;--acc:light-dark(#1240e0,#7d9bff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+code{font:13.5px/1.4 ui-monospace,Consolas,monospace;background:var(--zone);padding:1px 5px;border-radius:4px}
+header{background:var(--cob);color:#fff;padding:22px 20px 20px}
+header div,main,nav div{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,5vw,46px);font-weight:600}
+header p{margin:8px 0 0;max-width:68ch;opacity:.9}
+nav{border-bottom:1px solid var(--line);background:var(--bg)}
+nav div{display:flex;gap:18px;padding:10px 20px;overflow-x:auto;white-space:nowrap}
+nav a{color:var(--acc);text-decoration:none;font-weight:600;font-size:14px;flex:none}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:2}}
+main{padding:0 20px 60px}
+section{padding:34px 0 8px;border-bottom:1px solid var(--line)}
+h2{font-size:clamp(24px,3.4vw,32px);margin-bottom:10px}
+h3{font-size:20px;margin:0 0 4px}
+p{max-width:72ch}
+.dim{color:var(--dim)}
+figure{margin:18px 0 0;background:var(--zone);border-radius:12px;padding:14px}
+figure svg{display:block;width:100%;height:auto;color:var(--ink)}
+figcaption{color:var(--dim);font-size:14px;margin-top:8px}
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:14px}
+.pipe div{background:var(--zone);border-radius:10px;padding:12px 14px;border-top:3px solid var(--cob)}
+.pipe b{font-family:"Space Grotesk",sans-serif;font-size:17px;display:block}
+.pipe span{font-size:14px;color:var(--dim)}
+ol.run{padding-left:22px;max-width:80ch}
+ol.run li{margin:8px 0}
+.file{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:22px 0;border-top:1px dashed var(--line)}
+.file:first-of-type{border-top:0}
+.meta{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;color:var(--dim)}
+.meta b{color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin-top:6px}
+th{text-align:left;font-weight:600;color:var(--dim);font-size:13px;padding:6px 8px;border-bottom:2px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{white-space:nowrap}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:99px;background:var(--cob);color:#fff;margin-right:6px}
+.tag.out{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--dim)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header><div>
+  <h1>Six files make the APK, and each one points at the next</h1>
+  <p>Where each file is used, what it takes from the others, and the exact line that makes each link. Paths are relative to <code>PESOC\testing</code>. <code>MainActivity2.java</code> is left out of the build (build.sh line 38).</p>
+</div></header>
+<nav><div class="scroll">
+  <a href="#map">Map</a><a href="#build">Build steps</a><a href="#runtime">Tap Check In</a>
+  <a href="#f-yml">apk.yml</a><a href="#f-build">build.sh</a><a href="#f-manifest">AndroidManifest.xml</a>
+  <a href="#f-icon">ic_launcher.xml</a><a href="#f-java">MainActivity.java</a><a href="#f-html">index.html</a>
+</div></nav>
+
+<main>
+<section id="map">
+  <h2>The whole picture</h2>
+  <figure>
+    <svg viewBox="0 0 1000 540" role="img" aria-label="apk.yml runs build.sh, which reads the four source files and writes app.apk. The manifest points at the icon and MainActivity; MainActivity loads index.html and index.html calls back into it; MainActivity talks to the ERP server and the phone's GPS.">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+        <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1240e0"/></marker>
+      </defs>
+      <g font-family="Inter,sans-serif" font-size="13" fill="currentColor" stroke-width="1.6">
+        <!-- row 1: build -->
+        <g fill="none" stroke="currentColor">
+          <rect x="20" y="40" width="210" height="70" rx="10"/>
+          <rect x="395" y="40" width="210" height="70" rx="10" stroke="#1240e0" stroke-width="2.4"/>
+          <rect x="770" y="40" width="210" height="70" rx="10" stroke-dasharray="5 4"/>
+        </g>
+        <text x="125" y="70" text-anchor="middle" font-weight="600" font-size="15">apk.yml</text>
+        <text x="125" y="92" text-anchor="middle" opacity=".7">GitHub Actions</text>
+        <text x="500" y="70" text-anchor="middle" font-weight="600" font-size="15">build.sh</text>
+        <text x="500" y="92" text-anchor="middle" opacity=".7">builds the APK</text>
+        <text x="875" y="70" text-anchor="middle" font-weight="600" font-size="15">app.apk</text>
+        <text x="875" y="92" text-anchor="middle" opacity=".7">output, install on phone</text>
+        <g stroke="currentColor" fill="none" marker-end="url(#a)">
+          <line x1="230" y1="75" x2="393" y2="75"/>
+          <line x1="605" y1="75" x2="768" y2="75"/>
+        </g>
+        <text x="311" y="66" text-anchor="middle">runs · L44</text>
+        <text x="686" y="66" text-anchor="middle">writes · L58–59</text>
+
+        <!-- reads arrows -->
+        <g stroke="#1240e0" fill="none" marker-end="url(#b)" stroke-dasharray="4 3">
+          <line x1="470" y1="110" x2="120" y2="228"/>
+          <line x1="485" y1="110" x2="373" y2="228"/>
+          <line x1="515" y1="110" x2="626" y2="228"/>
+          <line x1="530" y1="110" x2="879" y2="228"/>
+        </g>
+        <g fill="#1240e0" font-weight="600" font-size="12">
+          <text x="268" y="160" text-anchor="middle">L30 compile</text>
+          <text x="410" y="178" text-anchor="end">L31 link</text>
+          <text x="590" y="178">L36–38 javac</text>
+          <text x="735" y="160" text-anchor="middle">L31 -A assets</text>
+        </g>
+
+        <!-- row 2: sources -->
+        <g fill="none" stroke="currentColor">
+          <rect x="20" y="230" width="200" height="80" rx="10"/>
+          <rect x="273" y="230" width="200" height="80" rx="10"/>
+          <rect x="526" y="230" width="200" height="80" rx="10"/>
+          <rect x="779" y="230" width="200" height="80" rx="10"/>
+        </g>
+        <text x="120" y="262" text-anchor="middle" font-weight="600">ic_launcher.xml</text>
+        <text x="120" y="284" text-anchor="middle" opacity=".7">app icon</text>
+        <text x="373" y="262" text-anchor="middle" font-weight="600">AndroidManifest.xml</text>
+        <text x="373" y="284" text-anchor="middle" opacity=".7">name, permissions</text>
+        <text x="626" y="262" text-anchor="middle" font-weight="600">MainActivity.java</text>
+        <text x="626" y="284" text-anchor="middle" opacity=".7">phone side</text>
+        <text x="879" y="262" text-anchor="middle" font-weight="600">index.html</text>
+        <text x="879" y="284" text-anchor="middle" opacity=".7">screens + all logic</text>
+
+        <g stroke="currentColor" fill="none" marker-end="url(#a)">
+          <line x1="273" y1="250" x2="222" y2="250"/>
+          <line x1="473" y1="250" x2="524" y2="250"/>
+          <line x1="726" y1="250" x2="777" y2="250"/>
+          <line x1="779" y1="292" x2="728" y2="292"/>
+        </g>
+        <g font-size="11.5">
+          <text x="247" y="338" text-anchor="middle">icon · L11</text>
+          <text x="499" y="338" text-anchor="middle">starts · L16</text>
+          <text x="752" y="338" text-anchor="middle">loads · L64</text>
+          <text x="752" y="354" text-anchor="middle">Native.* calls</text>
+        </g>
+
+        <!-- row 3: outside world -->
+        <g fill="none" stroke="currentColor">
+          <rect x="430" y="440" width="170" height="64" rx="32"/>
+          <rect x="650" y="440" width="190" height="64" rx="32"/>
+        </g>
+        <text x="515" y="468" text-anchor="middle" font-weight="600">Phone GPS</text>
+        <text x="515" y="489" text-anchor="middle" opacity=".7">real position</text>
+        <text x="745" y="468" text-anchor="middle" font-weight="600">ERP server</text>
+        <text x="745" y="489" text-anchor="middle" opacity=".7">erp.finstein.ai</text>
+        <g stroke="currentColor" fill="none" marker-end="url(#a)">
+          <line x1="530" y1="438" x2="595" y2="312"/>
+          <line x1="660" y1="312" x2="730" y2="438"/>
+        </g>
+        <text x="548" y="392" text-anchor="end" font-size="11.5">lat/lon · L123, L145</text>
+        <text x="708" y="392" font-size="11.5">HTTPS · L169</text>
+      </g>
+    </svg>
+    <figcaption>Blue dashed arrows are build time (build.sh reads the four sources). Solid arrows are links inside the app or at runtime. Labels give the line in the file where the arrow starts.</figcaption>
+  </figure>
+</section>
+
+<section id="build">
+  <h2>Build: four sources in, one APK out</h2>
+  <p>build.sh runs these five tools in order. Each step needs the file from the step before.</p>
+  <div class="pipe">
+    <div><b>aapt2</b><span>L30–33. Packs <code>res\</code> icon, <code>AndroidManifest.xml</code> and <code>assets\index.html</code> into <code>base.apk</code>; writes <code>R.java</code></span></div>
+    <div><b>javac</b><span>L36–38. Compiles <code>MainActivity.java</code> + <code>R.java</code> against android.jar (L16)</span></div>
+    <div><b>d8</b><span>L41. Turns the .class files into <code>classes.dex</code></span></div>
+    <div><b>zip + zipalign</b><span>L44–48. Adds classes.dex to the APK and aligns it</span></div>
+    <div><b>apksigner</b><span>L51–60. Signs with the keystore → <code>build\app.apk</code></span></div>
+  </div>
+</section>
+
+<section id="runtime">
+  <h2>At runtime: what one Check In tap touches</h2>
+  <ol class="run">
+    <li>Android reads <code>AndroidManifest.xml</code> L21–22 (launcher entry) and starts the class named on L16 → <code>MainActivity.java</code> L42.</li>
+    <li><code>MainActivity.java</code> L62 exposes the bridge as <code>Native</code>, then L64 opens <code>assets/index.html</code>.</li>
+    <li>You tap <b>Check In</b>: <code>index.html</code> L764 → <code>punch("IN")</code> at L375.</li>
+    <li><code>login()</code> L270 reads your user, password and secret from Settings (saved in phone storage, L149/L798). The 2FA code comes from <code>Native.totp</code> (index L209 → Java L217).</li>
+    <li>Every ERP request goes <code>rawRequest</code> index L221 → Java <code>request()</code> L169, which needs the INTERNET permission from manifest L5. The answer returns through Java L76 → index <code>window.__native</code> L200.</li>
+    <li>Location: index L384 → Java <code>getLocation()</code> L239 (permission check L241–248, needs manifest L6–7) → GPS L123 → numbers read at L145 → back into the punch at index L388–392.</li>
+    <li>The punch is sent at index L399; the result is printed in the Output panel.</li>
+  </ol>
+</section>
+
+<section id="files">
+  <h2>File by file</h2>
+  <p class="dim">For each file: what it needs from other files, and what other files take from it.</p>
+  <div id="cards"></div>
+</section>
+</main>
+
+<script>
+{
+const F = [
+  { id:"f-yml", name:".github\\workflows\\apk.yml", lines:49, when:"Build time, on GitHub only",
+    role:"Tells GitHub how to build: get Java, get the Android SDK, run build.sh, upload the APK. Not needed when building on your PC.",
+    rows:[
+      ["in","GitHub repo","L5","Runs when anything under erp-app/ changes, or by hand (L6)."],
+      ["out","build.sh","L14","Installs JDK 17, which build.sh needs for javac, jar, keytool."],
+      ["out","build.sh","L21–22","Installs platforms;android-34 and build-tools;34.0.0, the paths build.sh expects at L15–16."],
+      ["out","build.sh","L28–32","Optional: turns secret KEYSTORE_BASE64 into a file and sets KEYSTORE, read by build.sh L51."],
+      ["out","build.sh","L44","Runs bash erp-app/build.sh."],
+      ["in","build.sh","L49","Uploads erp-app/build/app.apk, the file build.sh writes at L59."] ]},
+  { id:"f-build", name:"erp-app\\build.sh", lines:62, when:"Build time",
+    role:"Turns the four source files into a signed APK, without Gradle.",
+    rows:[
+      ["in","apk.yml / your PC","L13","Needs ANDROID_HOME pointing to the SDK."],
+      ["in","Android SDK","L15–16","build-tools 34.0.0 and android.jar for android-34."],
+      ["in","ic_launcher.xml","L30","aapt2 compile --dir res reads everything in res\\."],
+      ["in","AndroidManifest.xml","L31","aapt2 link --manifest AndroidManifest.xml."],
+      ["in","index.html","L31","-A assets packs the assets folder, so index.html lands at file:///android_asset/index.html."],
+      ["out","R.java (generated)","L32","--java build/gen writes R.java for javac."],
+      ["in","MainActivity.java","L36–38","javac compiles every .java under src except MainActivity2.java."],
+      ["in","apk.yml (optional)","L51–53","KEYSTORE, KEYSTORE_PASS, KEY_ALIAS; otherwise creates build/debug.keystore."],
+      ["out","apk.yml / you","L58–59","Writes build/app.apk."] ]},
+  { id:"f-manifest", name:"erp-app\\AndroidManifest.xml", lines:26, when:"Build time and on the phone",
+    role:"The app's ID card: package name, app name, icon, permissions, and which class opens first.",
+    rows:[
+      ["out","MainActivity.java","L3","package=\"ai.finstein.erphelper\" must match package on Java L1."],
+      ["out","MainActivity.java","L5","INTERNET permission, used by request() on Java L169."],
+      ["out","MainActivity.java","L6–7","Location permissions, asked for on Java L241–248."],
+      ["in","ic_launcher.xml","L11","@drawable/ic_launcher is the file res\\drawable\\ic_launcher.xml."],
+      ["out","MainActivity.java","L16",".MainActivity means class MainActivity on Java L42."],
+      ["out","Android launcher","L21–22","Puts the app icon on the home screen."],
+      ["in","build.sh","—","Read by build.sh L31."] ]},
+  { id:"f-icon", name:"erp-app\\res\\drawable\\ic_launcher.xml", lines:10, when:"Build time",
+    role:"The app icon as a vector drawing (green clock on dark blue). Needs nothing from other files.",
+    rows:[
+      ["out","AndroidManifest.xml","L1–10","The file name ic_launcher is the name used on manifest L11."],
+      ["in","build.sh","—","Compiled by build.sh L30."] ]},
+  { id:"f-java", name:"erp-app\\src\\ai\\finstein\\erphelper\\MainActivity.java", lines:291, when:"On the phone",
+    role:"The phone side. Opens the page and gives it what a web page can't do: network without browser limits, 2FA codes, GPS, opening the browser, copy.",
+    rows:[
+      ["in","AndroidManifest.xml","L1","package ai.finstein.erphelper matches manifest L3."],
+      ["in","AndroidManifest.xml","L42","class MainActivity is what manifest L16 starts."],
+      ["out","index.html","L62","Exposes the bridge as Native (used on index L203, L209, L715, L775)."],
+      ["in","index.html","L64","Loads file:///android_asset/index.html."],
+      ["out","index.html","L68–69","Back button asks App.back() on index L806."],
+      ["out","index.html","L76","Sends every result to window.__native on index L200."],
+      ["in","index.html","L169","request(): called by index L221 for every ERP call."],
+      ["in","index.html","L217","totp(): called by index L209 with your secret."],
+      ["in","index.html","L239","getLocation(): called by index L384."],
+      ["in","Phone GPS","L123, L145","Live fix, then getLatitude()/getLongitude()."],
+      ["in","index.html","L256","openUrl(): called by index L715 for Login."],
+      ["in","index.html","L268","copy(): called by index L775 for the OTP Copy button."] ]},
+  { id:"f-html", name:"erp-app\\assets\\index.html", lines:818, when:"On the phone",
+    role:"All screens and all the logic ported from astin.bat: login, 2FA, check in/out, status, OTP, timesheet. Calls into MainActivity.java for anything the phone has to do.",
+    rows:[
+      ["in","Your Settings","L148–149","URL, user, password, TOTP secret, plan, kept in phone storage (saved on L798)."],
+      ["out","MainActivity.java","L200","window.__native receives results that Java sends from L76."],
+      ["out","MainActivity.java","L203","native() helper calls Native[fn] (request, getLocation)."],
+      ["out","MainActivity.java","L209","Native.totp → Java L217."],
+      ["out","MainActivity.java","L221","Native.request → Java L169."],
+      ["out","MainActivity.java","L384","Native.getLocation → Java L239."],
+      ["in","MainActivity.java","L388–392","Puts lat/lon from Java L145 into the punch."],
+      ["out","MainActivity.java","L715","Native.openUrl → Java L256."],
+      ["out","MainActivity.java","L775","Native.copy → Java L268."],
+      ["in","MainActivity.java","L806","window.App.back, called from Java L69."] ]},
+];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+document.getElementById("cards").innerHTML = F.map(f => `
+  <div class="file" id="${f.id}">
+    <h3><code>${esc(f.name)}</code></h3>
+    <div class="meta"><span><b>${f.lines}</b> lines</span><span>Used: ${esc(f.when)}</span></div>
+    <p>${esc(f.role)}</p>
+    <table class="stack"><thead><tr><th>Direction</th><th>Other file</th><th>Line here</th><th>What passes</th></tr></thead><tbody>
+    ${f.rows.map(r => `<tr><td><span class="tag ${r[0]==="out"?"out":""}">${r[0]==="in"?"needs":"gives"}</span></td><td>${esc(r[1])}</td><td><code>${esc(r[2])}</code></td><td>${esc(r[3])}</td></tr>`).join("")}
+    </tbody></table>
+  </div>`).join("");
+}
+</script>
+</body>
+</html>

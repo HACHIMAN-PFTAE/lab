@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Finstein ERP</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --fg:#e2e8f0; --dim:#94a3b8;
+          --grn:#22c55e; --red:#f87171; --yel:#fbbf24; --cyn:#22d3ee; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--bg); color:var(--fg);
+              font:15px/1.4 system-ui,-apple-system,Roboto,sans-serif; }
+  header { display:flex; align-items:center; gap:10px; padding:14px 16px;
+           border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
+  header .t { font-weight:700; font-size:18px; }
+  header .u { color:var(--dim); font-size:12px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  header button { background:none; border:0; color:var(--fg); font-size:22px; padding:4px 8px; }
+  main { padding:14px 16px 24px; }
+  section[hidden] { display:none; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px;
+          text-align:left; color:var(--fg); font:inherit; }
+  .tile b { display:block; font-size:16px; margin-bottom:2px; }
+  .tile span { color:var(--dim); font-size:12px; }
+  .tile.in b { color:var(--grn); } .tile.out b { color:var(--yel); }
+  .tile:active, .btn:active { transform:scale(.98); }
+  .btn { background:var(--card); border:1px solid var(--line); color:var(--fg); border-radius:10px;
+         padding:11px 14px; font:inherit; font-weight:600; }
+  .btn.pri { background:var(--grn); color:#052e16; border-color:var(--grn); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .row .btn { flex:1 1 45%; }
+  button:disabled { opacity:.45; }
+  label { display:block; font-size:12px; color:var(--dim); margin:12px 0 4px; }
+  input, select, textarea { width:100%; background:#0b1222; color:var(--fg); border:1px solid var(--line);
+         border-radius:8px; padding:10px; font:inherit; }
+  textarea { min-height:90px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; }
+  .hint { color:var(--dim); font-size:12px; margin-top:4px; }
+  h2 { font-size:16px; margin:4px 0 8px; }
+  .back { color:var(--cyn); background:none; border:0; font:inherit; padding:0 0 10px; }
+  #logwrap { margin-top:16px; }
+  #logwrap .bar { display:flex; justify-content:space-between; align-items:center; color:var(--dim); font-size:12px; }
+  #logwrap .bar button { background:none; border:0; color:var(--cyn); font:inherit; }
+  #log { background:#020617; border:1px solid var(--line); border-radius:10px; padding:10px; min-height:120px;
+         max-height:55vh; overflow:auto; font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap; word-break:break-word; }
+  .grn{color:var(--grn)} .red{color:var(--red)} .yel{color:var(--yel)} .cyn{color:var(--cyn)} .dim{color:var(--dim)}
+  #otpcode { font:700 54px/1 ui-monospace,Menlo,Consolas,monospace; letter-spacing:6px; text-align:center; margin:26px 0 8px; }
+  #otpbar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
+  #otpbar div { height:100%; background:var(--grn); transition:width 1s linear; }
+  #otpmeta { text-align:center; color:var(--dim); margin:10px 0; }
+  .chk { display:flex; align-items:center; gap:8px; margin:6px 0; }
+  .chk input { width:auto; }
+  #modal { position:fixed; inset:0; background:rgba(2,6,23,.75); display:flex; align-items:flex-end; z-index:10; }
+  #modal[hidden] { display:none; }
+  #modal .box { background:var(--card); width:100%; border-radius:16px 16px 0 0; padding:18px 16px 22px;
+                max-height:90vh; overflow:auto; border-top:1px solid var(--line); }
+  #modal .q { font-weight:600; margin-bottom:10px; white-space:pre-wrap; }
+  #busy { position:fixed; top:0; left:0; right:0; height:3px; z-index:5; overflow:hidden; }
+  #busy[hidden] { display:none; }
+  #busy div { width:40%; height:100%; background:var(--cyn); animation:slide 1s infinite linear; }
+  @keyframes slide { from { margin-left:-40%; } to { margin-left:100%; } }
+</style>
+</head>
+<body>
+<div id="busy" hidden><div></div></div>
+<header>
+  <div class="t">Finstein ERP</div>
+  <div class="u" id="who"></div>
+  <button id="gear" aria-label="Settings">⚙</button>
+</header>
+
+<main>
+  <!-- ------------------------------------------------ menu -->
+  <section id="home">
+    <div class="grid">
+      <button class="tile" data-act="login"><b>Login</b><span>sign in and open the ERP in your browser</span></button>
+      <button class="tile in" data-act="checkin"><b>Check In</b><span>punch IN</span></button>
+      <button class="tile out" data-act="checkout"><b>Check Out</b><span>submit timesheet if needed, then punch OUT</span></button>
+      <button class="tile" data-act="status"><b>Status</b><span>today's punches</span></button>
+      <button class="tile" data-act="otp"><b>OTP</b><span>live 2FA code</span></button>
+      <button class="tile" data-act="timesheet"><b>Timesheet</b><span>fill and submit today's timesheet</span></button>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------ timesheet -->
+  <section id="ts" hidden>
+    <button class="back" data-go="home">‹ Menu</button>
+    <h2>Today's timesheet</h2>
+    <div class="row">
+      <button class="btn pri" data-ts="add">Add lines</button>
+      <button class="btn" data-ts="show">Show</button>
+      <button class="btn" data-ts="submit">Submit</button>
+      <button class="btn" data-ts="plan">Use saved plan</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="dry"> Dry run — preview only, nothing saved</label>
+    <label for="quick">Quick entry — one line each: <code>project:task[:hours][:activity]</code></label>
+    <textarea id="quick" placeholder="PROJ-0012:API review:3&#10;Payroll:Fix export bug::Testing"></textarea>
+    <div class="hint">Task may be a TASK-id or a subject (an open task with that subject is reused, else created). Leave hours blank on one line to give it the rest of the 8 h.</div>
+    <div class="row"><button class="btn" data-ts="quick">Add these lines</button></div>
+  </section>
+
+  <!-- ------------------------------------------------ otp -->
+  <section id="otp" hidden>
+    <button class="back" data-go="home">‹ Menu</button>
+    <div id="otpcode">------</div>
+    <div id="otpbar"><div></div></div>
+    <div id="otpmeta"></div>
+    <div class="row"><button class="btn" id="otpcopy">Copy code</button></div>
+  </section>
+
+  <!-- ------------------------------------------------ settings -->
+  <section id="settings" hidden>
+    <button class="back" data-go="home">‹ Menu</button>
+    <h2>Settings</h2>
+    <label>ERP URL</label><input id="s_url" autocapitalize="off" autocomplete="off">
+    <label>User (email)</label><input id="s_user" type="email" autocapitalize="off" autocomplete="off">
+    <label>Password</label><input id="s_pass" type="password" autocomplete="off">
+    <label>TOTP secret (base32 key from your authenticator setup)</label>
+    <input id="s_secret" type="password" autocapitalize="characters" autocomplete="off">
+    <label>Saved timesheet plan (JSON)</label>
+    <textarea id="s_plan" placeholder='[{"project":"PROJ-0012","task":"API review","hours":3},&#10; {"project":"Payroll","task":"Fix export","activity":"Testing"}]'></textarea>
+    <div class="hint">Same format as ~/.config/erp/timesheet.json. Used by "Use saved plan".</div>
+    <div class="row">
+      <button class="btn pri" id="s_save">Save</button>
+      <button class="btn" id="s_logout">Forget session</button>
+    </div>
+  </section>
+
+  <div id="logwrap">
+    <div class="bar"><span>Output</span><button id="clear">Clear</button></div>
+    <div id="log"></div>
+  </div>
+</main>
+
+<div id="modal" hidden><div class="box" id="mbox"></div></div>
+
+<script>
+"use strict";
+/* =====================================================================
+ *  Port of astin.bat (checkinauto) — login / checkin / checkout /
+ *  timesheet / status / otp against a Frappe/ERPNext ERP.
+ *  Network, TOTP, GPS and browser go through the Android bridge `Native`.
+ * ===================================================================== */
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+// ---------------------------------------------------------------- settings
+const DEFAULTS = { url: "https://erp.finstein.ai", user: "", pass: "", secret: "", plan: "" };
+let C = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("erp.cfg") || "{}"));
+const URL_ = () => C.url.trim().replace(/\/+$/, "");
+
+const MAX_HOURS = 8.0;
+const DEFAULT_ACTIVITY = "Execution";
+const KEEP = ["name", "from_time", "to_time", "hours", "project", "task", "activity_type"];
+
+// ---------------------------------------------------------------- output
+const RED = "red", GRN = "grn", YEL = "yel", CYN = "cyn", DIM = "dim";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/** Print a line; **text** is bold. */
+function say(msg, cls = "") {
+  const d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.innerHTML = esc(msg).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  $("#log").appendChild(d);
+  $("#log").scrollTop = $("#log").scrollHeight;
+}
+
+class Die extends Error {}
+function die(msg) { throw new Die(msg); }
+const show = r => (typeof r === "string" ? r.slice(0, 600) : JSON.stringify(r));
+const isDict = o => o && typeof o === "object" && !Array.isArray(o);
+const g = x => String(Number(Number(x).toFixed(4)));          // Python's {:g}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- dialogs
+function openModal(html) {
+  $("#mbox").innerHTML = html;
+  $("#modal").hidden = false;
+}
+function closeModal() { $("#modal").hidden = true; $("#mbox").innerHTML = ""; }
+let modalCancel = null;
+
+/** Yes/no question. Default answer is used for the Back button. */
+function ask(question, defYes = false) {
+  return new Promise(res => {
+    openModal(`<div class="q">${esc(question)}</div>
+      <div class="row"><button class="btn ${defYes ? "pri" : ""}" id="m_y">Yes</button>
+      <button class="btn ${defYes ? "" : "pri"}" id="m_n">No</button></div>`);
+    const done = v => { modalCancel = null; closeModal(); res(v); };
+    modalCancel = () => done(false);
+    $("#m_y").onclick = () => done(true);
+    $("#m_n").onclick = () => done(false);
+  });
+}
+
+// ---------------------------------------------------------------- native bridge
+const pending = {};
+let seq = 0;
+window.__native = (id, json) => { const cb = pending[id]; delete pending[id]; if (cb) cb(JSON.parse(json)); };
+function native(fn, ...args) {
+  if (!window.Native) die("this page must run inside the Finstein ERP app");
+  return new Promise(res => { const id = "c" + (++seq); pending[id] = res; Native[fn](id, ...args); });
+}
+
+// ---------------------------------------------------------------- TOTP
+function totp(at) {
+  if (!C.secret.trim()) die("TOTP secret is not set — add it in Settings (⚙)");
+  const code = Native.totp(C.secret.trim(), at || Date.now() / 1000);
+  if (!code) die("TOTP secret is not valid base32 — check Settings");
+  return code;
+}
+
+// ---------------------------------------------------------------- HTTP
+let SID = localStorage.getItem("erp.sid") || null;
+let CSRF = null;
+
+async function rawRequest(method, path, body, headers) {
+  headers = Object.assign({}, headers);
+  if (SID) headers["Cookie"] = "sid=" + SID;
+  const r = await native("request", method, URL_() + path, JSON.stringify(headers), body || "");
+  if (!r.ok) die(`cannot reach ${URL_()} — ${r.error}`);
+  for (const c of r.cookies || []) {
+    const m = /^\s*sid=([^;]*)/.exec(c);
+    if (m) SID = m[1] || null;
+  }
+  return r;
+}
+
+async function fetchCsrf() {
+  try {
+    const r = await rawRequest("GET", "/app", "", { Accept: "text/html" });
+    const m = /csrf_token\s*[=:]\s*["']([^"']+)["']/.exec(r.body);
+    return m && m[1] !== "None" ? m[1] : null;
+  } catch (e) { return null; }
+}
+
+/** Returns [status, parsed-json-or-text]. */
+async function call(path, data, method, retry = true) {
+  const headers = { Accept: "application/json" };
+  let body = "";
+  if (data !== undefined && data !== null) {
+    body = JSON.stringify(data);
+    headers["Content-Type"] = "application/json";
+  }
+  const m = method || (body ? "POST" : "GET");
+  if (CSRF && m !== "GET") headers["X-Frappe-CSRF-Token"] = CSRF;
+  const r = await rawRequest(m, path, body, headers);
+  let parsed;
+  try { parsed = JSON.parse(r.body); } catch (e) { return [r.status, r.body]; }
+  if (retry && isDict(parsed) && parsed.exc_type === "CSRFTokenError" && !path.startsWith("/api/method/login")) {
+    CSRF = await fetchCsrf();
+    if (CSRF) return call(path, data, method, false);
+  }
+  return [r.status, parsed];
+}
+
+// ---------------------------------------------------------------- session
+function saveSid() { if (SID) localStorage.setItem("erp.sid", SID); }
+
+async function loadCachedSid() {
+  if (!SID) return false;
+  const [status, res] = await call("/api/method/frappe.auth.get_logged_user");
+  if (status === 200 && isDict(res) && res.message === C.user) return true;
+  SID = null;
+  return false;
+}
+
+/** Authenticate (password + TOTP). Returns the session id. */
+async function login(force = false) {
+  if (!C.user || !C.pass) die("set your ERP user and password in Settings (⚙) first");
+  if (!force && await loadCachedSid()) { say("✓ Reusing existing session", DIM); return SID; }
+
+  SID = null; CSRF = null;
+  let [status, res] = await call("/api/method/login", { usr: C.user, pwd: C.pass });
+  if (status !== 200 || !isDict(res)) die(`login failed: ${show(res)}`);
+
+  if (res.message === "Logged In") {                          // 2FA disabled
+    saveSid();
+    say(`✓ Logged in as ${res.full_name || C.user}`, GRN);
+    return SID;
+  }
+  const tmpId = res.tmp_id;
+  if (!tmpId) die(`unexpected login response: ${show(res)}`);
+
+  // Don't submit a code that is about to expire.
+  if (30 - (Math.floor(Date.now() / 1000) % 30) < 3) await sleep(3000);
+
+  const code = totp();
+  say(`  OTP ${code}`, DIM);
+  [status, res] = await call("/api/method/login", { usr: C.user, pwd: C.pass, otp: code, tmp_id: tmpId });
+  if (status !== 200 || !isDict(res) || res.message !== "Logged In") die(`2FA failed: ${show(res)}`);
+
+  saveSid();
+  say(`✓ Logged in as ${res.full_name || C.user}`, GRN);
+  return SID;
+}
+
+// ---------------------------------------------------------------- dates
+const pad = n => String(n).padStart(2, "0");
+const now = () => new Date();
+const fmtDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fmtDT = d => `${fmtDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function parseDt(s) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)/.exec(s);
+  if (!m) die(`bad date/time from server: ${s}`);
+  return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+}
+const addHours = (d, h) => new Date(d.getTime() + Math.round(h * 3600) * 1000);
+
+// ---------------------------------------------------------------- ERP
+async function resource(doctype, params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  const [status, res] = await call(`/api/resource/${encodeURIComponent(doctype)}?${qs}`);
+  if (status !== 200 || !isDict(res)) die(`${doctype} query failed: ${show(res)}`);
+  return res.data || [];
+}
+
+async function employeeId() {
+  const rows = await resource("Employee", {
+    filters: JSON.stringify([["user_id", "=", C.user]]),
+    fields: JSON.stringify(["name", "employee_name"]),
+    limit_page_length: 1,
+  });
+  if (!rows.length) die(`no Employee record linked to ${C.user}`);
+  return [rows[0].name, rows[0].employee_name];
+}
+
+function recentLogs(emp, limit = 10) {
+  return resource("Employee Checkin", {
+    filters: JSON.stringify([["employee", "=", emp]]),
+    fields: JSON.stringify(["name", "log_type", "time"]),
+    order_by: "time desc",
+    limit_page_length: limit,
+  });
+}
+
+async function showStatus() {
+  await login();
+  const [emp, name] = await employeeId();
+  const logs = await recentLogs(emp);
+  const today = fmtDate(now());
+  const todays = logs.filter(l => l.time.startsWith(today));
+
+  say(`**${name}** (${emp}) — ${today}`);
+  if (!todays.length) say("  no punches today", DIM);
+  for (const log of [...todays].reverse()) {
+    const isIn = log.log_type === "IN";
+    say(`  ${isIn ? "→ IN " : "← OUT"}  ${log.time.slice(11, 19)}`, isIn ? GRN : YEL);
+  }
+  const last = logs.length ? logs[0].log_type : null;
+  say(`  Status: **${last === "IN" ? "CHECKED IN (button shows Check Out)" : "CHECKED OUT"}**`);
+}
+
+async function lastPunchToday(emp) {
+  const today = fmtDate(now());
+  const logs = (await recentLogs(emp)).filter(l => l.time.startsWith(today));
+  return logs[0] || null;
+}
+
+/** Explain and return true when this punch would be a duplicate. */
+async function punchBlocked(emp, logType) {
+  const last = await lastPunchToday(emp);
+  if (logType === "IN" && last && last.log_type === "IN") {
+    say(`✓ Already checked in today at **${last.time.slice(11, 19)}**`, GRN); return true;
+  }
+  if (logType === "OUT" && !last) { say("! Not checked in today — nothing to check out.", YEL); return true; }
+  if (logType === "OUT" && last.log_type === "OUT") {
+    say(`✓ Already checked out today at **${last.time.slice(11, 19)}**`, GRN); return true;
+  }
+  return false;
+}
+
+async function punch(logType) {
+  await login();
+  const [emp] = await employeeId();
+  if (await punchBlocked(emp, logType)) return;
+
+  const payload = { doctype: "Employee Checkin", employee: emp, log_type: logType, time: fmtDT(now()) };
+
+  // Location: this phone's real position.
+  say("  getting location…", DIM);
+  const loc = await native("getLocation");
+  if (loc.ok) {
+    say(`  location ${loc.lat.toFixed(6)}, ${loc.lon.toFixed(6)}${loc.acc >= 0 ? ` (±${loc.acc} m)` : ""}`, DIM);
+    Object.assign(payload, {
+      latitude: loc.lat, longitude: loc.lon,
+      geolocation: JSON.stringify({
+        type: "FeatureCollection",
+        features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [loc.lon, loc.lat] } }],
+      }),
+    });
+  } else if (!(await ask(`Couldn't get your location (${loc.error}).\nPunch ${logType} without a location?`))) {
+    say("  punch cancelled", DIM);
+    return;
+  }
+
+  const [status, res] = await call("/api/resource/Employee%20Checkin", payload, "POST");
+  if (![200, 201].includes(status) || !isDict(res) || !("data" in res)) {
+    die(`${logType} failed: ${isDict(res) ? serverError(res) : show(res)}`);
+  }
+  const doc = res.data;
+  say(`✓ ${logType === "IN" ? "Checked IN" : "Checked OUT"} at **${doc.time.slice(11, 19)}**  (${doc.name})`, GRN);
+  if (doc.shift) say(`  shift: ${doc.shift}`, DIM);
+}
+
+// ---------------------------------------------------------------- Timesheet
+//
+// Server rules (finerp Timesheet form): row 1 From Time is pinned to the check-in,
+// later rows chain from the previous To Time, no To Time in the future, max 8 h
+// per row and per day, Activity Type required. Checkout needs it submitted.
+
+async function searchLink(doctype, query, filters, txt = "") {
+  const params = { doctype, txt, query, page_length: 50 };
+  if (filters !== undefined) params.filters = JSON.stringify(filters);
+  const [status, res] = await call("/api/method/frappe.desk.search.search_link?" + new URLSearchParams(params));
+  if (status !== 200 || !isDict(res)) die(`${doctype} lookup failed: ${show(res)}`);
+  return res.message || [];
+}
+
+const myProjects = () => searchLink("Project", "finerp.api.weekly_timesheet.project_picker_query");
+const projectTasks = (project, used = []) =>
+  searchLink("Task", "finerp.api.weekly_timesheet.task_picker_query", { project, used_tasks: [...used] });
+const activityTypes = async () => (await resource("Activity Type", { limit_page_length: 100 })).map(r => r.name);
+
+async function todayTimesheet(emp) {
+  const rows = await resource("Timesheet", {
+    filters: JSON.stringify([["employee", "=", emp], ["start_date", "=", fmtDate(now())], ["docstatus", "<", 2]]),
+    order_by: "creation desc",
+    limit_page_length: 1,
+  });
+  if (!rows.length) return null;
+  const [status, res] = await call(`/api/resource/Timesheet/${encodeURIComponent(rows[0].name)}`);
+  if (status !== 200) die(`cannot load ${rows[0].name}: ${show(res)}`);
+  return res.data;
+}
+
+function resolveProject(text, projects) {
+  const t = String(text).trim().toLowerCase();
+  for (const p of projects) if (p.value.toLowerCase() === t || (p.label || "").toLowerCase() === t) return p;
+  const hits = projects.filter(p => (p.label || "").toLowerCase().includes(t));
+  if (hits.length === 1) return hits[0];
+  const names = (hits.length ? hits : projects).map(p => `${p.value}  ${p.label || ""}`).join("\n  ");
+  die(`project '${text}' is ${hits.length ? "ambiguous" : "not found"}. Options:\n  ${names}`);
+}
+
+/** Task ID, or a subject: reuse an open task with that subject, else create one. */
+async function resolveTask(text, project, used, create = true) {
+  text = String(text).trim();
+  if (text.toUpperCase().startsWith("TASK-")) return text.toUpperCase();
+  const rows = await resource("Task", {
+    filters: JSON.stringify([["project", "=", project], ["subject", "=", text],
+                             ["name", "not in", used.length ? [...used] : [""]]]),
+    fields: JSON.stringify(["name", "status"]),
+    order_by: "creation desc",
+    limit_page_length: 1,
+  });
+  if (rows.length) return rows[0].name;
+  if (!create) return `(new task) ${text}`;
+  const [status, res] = await call("/api/resource/Task", { subject: text, project }, "POST");
+  if (![200, 201].includes(status) || !isDict(res) || !("data" in res)) {
+    die(`could not create task '${text}': ${serverError(res)}`);
+  }
+  say(`  + created task ${res.data.name}: ${text}`, DIM);
+  return res.data.name;
+}
+
+function serverError(res) {
+  if (!isDict(res)) return show(res);
+  const msgs = res._server_messages;
+  if (msgs) {
+    try { return JSON.parse(msgs).map(m => { try { return JSON.parse(m).message || m; } catch (e) { return m; } }).join(" | "); }
+    catch (e) { return msgs; }
+  }
+  return show(res.exception || res.message || res);
+}
+
+/** 'project:task[:hours][:activity]' -> entry. Task text may contain ':'. */
+function parseEntryArg(arg, activities) {
+  const parts = arg.split(":");
+  if (parts.length < 2) die(`bad entry '${arg}' — use project:task[:hours][:activity]`);
+  const entry = { project: parts.shift() };
+  if (parts.length > 1 && activities.includes(parts[parts.length - 1].trim())) entry.activity = parts.pop().trim();
+  if (parts.length > 1) {
+    const last = parts[parts.length - 1].trim();
+    if (last !== "" && !isNaN(Number(last))) { entry.hours = Number(last); parts.pop(); }
+  }
+  entry.task = parts.join(":");
+  return entry;
+}
+
+/** One timesheet line as a form. Resolves to an entry, or null on cancel. */
+function lineForm(projects, activities, left, taken) {
+  return new Promise(res => {
+    openModal(`<div class="q">New line <span class="dim">(${g(left)} h left today)</span></div>
+      <label>Project</label>
+      <select id="f_p"><option value="">— choose —</option>${projects.map((p, i) =>
+        `<option value="${i}">${esc(p.value)}  ${esc(p.label || "")}</option>`).join("")}</select>
+      <label>Task</label>
+      <select id="f_t"><option value="">— pick a project first —</option></select>
+      <input id="f_new" placeholder="…or type a new task subject" style="margin-top:6px">
+      <label>Hours</label><input id="f_h" inputmode="decimal" value="${g(left)}">
+      <label>Activity</label>
+      <select id="f_a">${activities.map(a =>
+        `<option ${a === DEFAULT_ACTIVITY ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
+      <div class="row"><button class="btn pri" id="f_ok">Add line</button><button class="btn" id="f_x">Cancel</button></div>`);
+    const done = v => { modalCancel = null; closeModal(); res(v); };
+    modalCancel = () => done(null);
+    let tasks = [];
+    $("#f_p").onchange = async () => {
+      const p = projects[$("#f_p").value];
+      $("#f_t").innerHTML = `<option value="">loading…</option>`;
+      if (!p) return;
+      try {
+        tasks = (await projectTasks(p.value, taken))
+          .filter(t => !(t.description || "").endsWith(", Submitted")).slice(0, 15);
+      } catch (e) { tasks = []; }
+      $("#f_t").innerHTML = `<option value="">— new task (type below) —</option>` +
+        tasks.map((t, i) => `<option value="${i}">${esc(t.value)}  ${esc(t.description || "")}</option>`).join("");
+    };
+    $("#f_x").onclick = () => done(null);
+    $("#f_ok").onclick = () => {
+      const p = projects[$("#f_p").value];
+      const t = tasks[$("#f_t").value];
+      const task = t ? t.value : $("#f_new").value.trim();
+      const hrs = Number($("#f_h").value.trim() || left);
+      if (!p) return alertIn("Choose a project.");
+      if (!task) return alertIn("Pick a task or type a new task subject.");
+      if (isNaN(hrs)) return alertIn(`not a number: ${$("#f_h").value}`);
+      done({ project: p.value, task, hours: hrs, activity: $("#f_a").value || DEFAULT_ACTIVITY });
+    };
+    function alertIn(msg) { $("#mbox .q").innerHTML = `<span class="red">${esc(msg)}</span>`; }
+  });
+}
+
+/** Ask for one line at a time; after each, offer another (default: stop). */
+async function interactiveEntries(projects, activities, left, used) {
+  const entries = [];
+  while (left > 0.005) {
+    const taken = [...used, ...entries.map(e => e.task).filter(t => t.startsWith("TASK-"))];
+    const e = await lineForm(projects, activities, left, taken);
+    if (!e) break;
+    entries.push(e);
+    left -= e.hours;
+    if (left <= 0.005 || !(await ask("Add another line now?", false))) break;
+  }
+  return entries;
+}
+
+/** Resolve names, give a blank-hours line the rest of the budget, chain from start. */
+async function buildRows(entries, start, projects, budget, used = [], create = true) {
+  const totalGiven = entries.filter(e => e.hours != null).reduce((a, e) => a + Number(e.hours), 0);
+  const open = entries.filter(e => e.hours == null);
+  if (open.length > 1) die("only one line may leave hours blank (it takes the rest of the 8 h)");
+  if (open.length) open[0].hours = Number((budget - totalGiven).toFixed(4));
+  entries.forEach(e => { e.hours = Number(e.hours); });
+  const total = entries.reduce((a, e) => a + e.hours, 0);
+  if (entries.some(e => !(e.hours > 0))) die(`every line needs hours > 0 (${g(budget)} h left today)`);
+  if (+total.toFixed(2) > +budget.toFixed(2)) die(`${g(total)} h is more than the ${g(budget)} h left today (max ${g(MAX_HOURS)} h)`);
+  if (entries.some(e => e.hours > MAX_HOURS)) die(`a single line cannot exceed ${g(MAX_HOURS)} h`);
+
+  const end = addHours(start, total);
+  if (end > now()) {
+    const avail = Math.max(0, (now() - start) / 3600000);
+    die(`${g(total)} h from ${hm(start)} ends at ${hm(end)}, which is in the future ` +
+        `(only ${avail.toFixed(2)} h available now). Run again after ${hm(end)}.`);
+  }
+
+  const rows = [];
+  let t = start;
+  used = [...used];
+  for (const e of entries) {
+    const proj = resolveProject(e.project, projects);
+    const task = await resolveTask(e.task, proj.value, used, create);
+    used.push(task);
+    const nxt = addHours(t, e.hours);
+    rows.push({
+      from_time: fmtDT(t), to_time: fmtDT(nxt), hours: Number(e.hours.toFixed(6)),
+      project: proj.value, task, activity_type: e.activity || DEFAULT_ACTIVITY, _label: proj.label || "",
+    });
+    t = nxt;
+  }
+  return [rows, total];
+}
+
+function printRows(rows, first = 1) {
+  rows.forEach((r, i) => say(`  ${i + first}. ${r.from_time.slice(11, 16)}–${r.to_time.slice(11, 16)}  ` +
+    `${Number(r.hours).toFixed(2).padStart(5)} h  ${r.project} ${r._label || r.project_name || ""}  ` +
+    `${r.task}  [${r.activity_type}]`));
+}
+
+/** Lines already filled in on the sheet (an untouched row 1 doesn't count). */
+const savedRows = doc => (doc.time_logs || []).filter(r => r.project && r.to_time);
+const loggedHours = doc => Number(savedRows(doc).reduce((a, r) => a + Number(r.hours || 0), 0).toFixed(4));
+
+async function submitTimesheet(name) {
+  const [, res0] = await call(`/api/resource/Timesheet/${encodeURIComponent(name)}`);
+  const doc = res0.data;
+  const total = Number(loggedHours(doc).toFixed(2));
+  if (total <= 0) die("nothing logged yet — add a line in Timesheet first");
+  if (total < MAX_HOURS && !(await ask(`Total ${total} h is less than ${g(MAX_HOURS)} h. Submit anyway?`, false))) {
+    say("  not submitted (saved as draft)", DIM);
+    return false;
+  }
+  const [status, res] = await call("/api/method/frappe.model.workflow.apply_workflow",
+    { doc: JSON.stringify(doc), action: "Submit for Approval" }, "POST");
+  if (status !== 200 || !isDict(res) || !("message" in res)) die(`submit failed: ${serverError(res)}`);
+  say(`✓ ${name} sent for approval — ${(res.message || {}).workflow_state}`, GRN);
+  return true;
+}
+
+/** Submit; when run from Timesheet (not from checkout itself), offer to punch OUT. */
+async function submitFromTs(name, forCheckout) {
+  if (!(await submitTimesheet(name))) return false;
+  if (!forCheckout && await ask("Check out now?", false)) await punch("OUT");
+  return true;
+}
+
+/**
+ * Add lines after the ones already saved, save, and stop. Submit once the day is
+ * full (or at checkout). Returns true when the sheet is out of Draft.
+ *   opts.sub:   null | "show" | "submit" | "plan"
+ *   opts.args:  ["project:task[:hours][:activity]", ...]
+ */
+async function timesheet({ sub = null, args = [], dry = false, forCheckout = false } = {}) {
+  await login();
+  const [emp] = await employeeId();
+  const doc = await todayTimesheet(emp);
+  if (!doc) die("no timesheet for today — check in first (check-in creates it)");
+  const name = doc.name, state = doc.workflow_state || doc.status;
+  const saved = savedRows(doc);
+  const done = loggedHours(doc);
+  say(`**${name}**  state: ${state}  logged: ${g(done)} of ${g(MAX_HOURS)} h`);
+  printRows(saved);
+
+  if (sub === "show") return state !== "Draft";
+  if (state !== "Draft") { say("  already out of Draft — nothing to do", DIM); return true; }
+  if (sub === "submit") return submitFromTs(name, forCheckout);
+
+  const left = Number((MAX_HOURS - done).toFixed(4));
+  if (left <= 0.005) {
+    say("  8 h already logged.", DIM);
+    if (forCheckout || await ask("Submit for approval now?", true)) return submitFromTs(name, forCheckout);
+    return false;
+  }
+
+  const first = (doc.time_logs || [])[0] || null;
+  let start;
+  if (saved.length) start = parseDt(saved[saved.length - 1].to_time);      // continue after the last line
+  else if (first && first.from_time) start = parseDt(first.from_time);    // row 1, pinned to check-in
+  else die("row 1 has no From Time (no check-in today?)");
+
+  const [projects, activities] = await Promise.all([myProjects(), activityTypes()]);
+  const used = saved.map(r => r.task).filter(Boolean);
+  let entries;
+  if (args.length) {
+    entries = args.map(a => parseEntryArg(a, activities));
+  } else if (sub === "plan") {
+    try { entries = JSON.parse(C.plan || ""); if (!Array.isArray(entries)) throw new Error("not a JSON list"); }
+    catch (e) { die(`cannot read saved plan: ${e.message}`); }
+    entries = entries.map(e => Object.assign({}, e));
+    say("  using saved plan", DIM);
+  } else {
+    entries = await interactiveEntries(projects, activities, left, used);
+  }
+  if (!entries.length) { say("  nothing entered", DIM); return false; }
+
+  const [rows, added] = await buildRows(entries, start, projects, left, used, !dry);
+  if (dry) {
+    say(`dry run — would add ${g(added)} h (nothing saved):`, YEL);
+    printRows(rows, saved.length + 1);
+    return false;
+  }
+  say(`Adding ${g(added)} h:`);
+  printRows(rows, saved.length + 1);
+
+  const fresh = rows.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith("_"))));
+  if (!saved.length && first) fresh[0].name = first.name;                  // fill the pinned check-in row
+  const logs = saved.map(r => Object.fromEntries(KEEP.filter(k => k in r).map(k => [k, r[k]]))).concat(fresh);
+  const [status, res] = await call(`/api/resource/Timesheet/${encodeURIComponent(name)}`, { time_logs: logs }, "PUT");
+  if (status !== 200 || !isDict(res) || !("data" in res)) die(`save failed: ${serverError(res)}`);
+  const total = loggedHours(res.data);
+  say(`✓ saved — ${g(total)} of ${g(MAX_HOURS)} h logged`, GRN);
+
+  if (+total.toFixed(2) >= MAX_HOURS || forCheckout) {
+    if (forCheckout || await ask("Day is full. Submit for approval now?", true)) return submitFromTs(name, forCheckout);
+    return false;
+  }
+  say(`  ${g(MAX_HOURS - total)} h left — add the next line later, or tap Submit to submit early.`, DIM);
+  return false;
+}
+
+async function timesheetSubmitted() {
+  const [emp] = await employeeId();
+  const doc = await todayTimesheet(emp);
+  return doc === null || (doc.workflow_state || doc.status) !== "Draft";
+}
+
+async function checkout() {
+  await login();
+  const [emp] = await employeeId();
+  if (await punchBlocked(emp, "OUT")) return;
+  if (!(await timesheetSubmitted())) {
+    say("! Today's timesheet is still Draft — checkout needs it submitted.", YEL);
+    if (!(await timesheet({ forCheckout: true }))) die("timesheet not submitted — checkout skipped");
+  }
+  await punch("OUT");
+}
+
+async function openBrowser() {
+  const sid = await login();
+  say(`→ opening ${URL_()}/app/hrms`, CYN);
+  const target = `${URL_()}/app/hrms?sid=${encodeURIComponent(sid)}`;
+  if (!Native.openUrl(target)) { say("  couldn't find a browser; open this URL yourself:", YEL); say("  " + target); }
+}
+
+// ---------------------------------------------------------------- UI glue
+let busy = false;
+async function run(title, fn) {
+  if (busy) return;
+  busy = true;
+  $("#busy").hidden = false;
+  $$("main button").forEach(b => { if (!b.classList.contains("back") && b.id !== "clear") b.disabled = true; });
+  if ($("#log").childElementCount) say("");
+  say(`▶ ${title}`, CYN);
+  try { await fn(); }
+  catch (e) { say(`✗ ${e instanceof Die ? e.message : (e && e.message) || e}`, RED); }
+  finally {
+    busy = false;
+    $("#busy").hidden = true;
+    $$("main button").forEach(b => { b.disabled = false; });
+  }
+}
+
+function go(screen) {
+  $$("main > section").forEach(s => { s.hidden = s.id !== screen; });
+  if (screen === "otp") startOtp(); else stopOtp();
+  if (screen === "settings") fillSettings();
+  window.scrollTo(0, 0);
+}
+
+let otpTimer = null;
+function tickOtp() {
+  const t = Date.now() / 1000;
+  const remaining = 30 - (Math.floor(t) % 30);
+  let code;
+  try { code = totp(t); } catch (e) { code = "------"; $("#otpmeta").textContent = e.message; return; }
+  $("#otpcode").textContent = code;
+  $("#otpbar div").style.width = (remaining / 30 * 100) + "%";
+  $("#otpmeta").textContent = `Expires in ${remaining}s  ·  ${new Date().toTimeString().slice(0, 8)}`;
+}
+function startOtp() { tickOtp(); otpTimer = setInterval(tickOtp, 1000); }
+function stopOtp() { clearInterval(otpTimer); otpTimer = null; }
+
+function fillSettings() {
+  $("#s_url").value = C.url; $("#s_user").value = C.user; $("#s_pass").value = C.pass;
+  $("#s_secret").value = C.secret; $("#s_plan").value = C.plan;
+}
+function refreshWho() { $("#who").textContent = C.user || "not configured"; }
+
+const ACTIONS = {
+  login: () => run("Login", openBrowser),
+  checkin: () => run("Check In", () => punch("IN")),
+  checkout: () => run("Check Out", checkout),
+  status: () => run("Status", showStatus),
+  otp: () => go("otp"),
+  timesheet: () => go("ts"),
+};
+
+$$("[data-act]").forEach(b => b.onclick = () => ACTIONS[b.dataset.act]());
+$$("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
+$("#gear").onclick = () => go("settings");
+$("#clear").onclick = () => { $("#log").innerHTML = ""; };
+$("#otpcopy").onclick = () => { try { Native.copy(totp()); $("#otpmeta").textContent = "Copied"; } catch (e) {} };
+
+$$("[data-ts]").forEach(b => b.onclick = () => {
+  const dry = $("#dry").checked;
+  const kind = b.dataset.ts;
+  if (kind === "add") run("Timesheet", () => timesheet({ dry }));
+  if (kind === "show") run("Timesheet — show", () => timesheet({ sub: "show" }));
+  if (kind === "submit") run("Timesheet — submit", () => timesheet({ sub: "submit" }));
+  if (kind === "plan") run("Timesheet — saved plan", () => timesheet({ sub: "plan", dry }));
+  if (kind === "quick") {
+    const args = $("#quick").value.split("\n").map(s => s.trim()).filter(Boolean);
+    if (!args.length) { say("✗ type at least one line: project:task[:hours][:activity]", RED); return; }
+    run("Timesheet — quick entry", () => timesheet({ args, dry }));
+  }
+});
+
+$("#s_save").onclick = () => {
+  const userChanged = $("#s_user").value.trim() !== C.user || $("#s_url").value.trim() !== C.url;
+  C = {
+    url: $("#s_url").value.trim() || DEFAULTS.url, user: $("#s_user").value.trim(),
+    pass: $("#s_pass").value, secret: $("#s_secret").value.replace(/\s+/g, ""), plan: $("#s_plan").value,
+  };
+  if (C.plan.trim()) { try { JSON.parse(C.plan); } catch (e) { say(`✗ plan is not valid JSON: ${e.message}`, RED); return; } }
+  localStorage.setItem("erp.cfg", JSON.stringify(C));
+  if (userChanged) { SID = null; localStorage.removeItem("erp.sid"); }
+  refreshWho();
+  say("✓ settings saved", GRN);
+  go("home");
+};
+$("#s_logout").onclick = () => { SID = null; CSRF = null; localStorage.removeItem("erp.sid"); say("✓ session forgotten", GRN); };
+
+window.App = {
+  back() {
+    if (!$("#modal").hidden) { if (modalCancel) modalCancel(); return true; }
+    if ($("#home").hidden) { go("home"); return true; }
+    return false;
+  },
+};
+
+refreshWho();
+if (!C.user || !C.pass) { go("settings"); say("Enter your ERP login in Settings to get started.", DIM); }
+</script>
+</body>
+</html>

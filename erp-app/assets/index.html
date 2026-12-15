@@ -85,17 +85,23 @@
   <section id="ts" hidden>
     <button class="back" data-go="home">‹ Menu</button>
     <h2>Today's timesheet</h2>
-    <div class="row">
-      <button class="btn pri" data-ts="add">Add lines</button>
-      <button class="btn" data-ts="show">Show</button>
-      <button class="btn" data-ts="submit">Submit</button>
-      <button class="btn" data-ts="plan">Use saved plan</button>
+    <div class="hint" id="ts_info"></div>
+    <div id="ts_rows"></div>
+    <div class="grid">
+      <div><label>From Time</label><input type="time" id="f_from"></div>
+      <div><label>To Time</label><input type="time" id="f_to"></div>
     </div>
-    <label class="chk"><input type="checkbox" id="dry"> Dry run — preview only, nothing saved</label>
-    <label for="quick">Quick entry — one line each: <code>project:task[:hours][:activity]</code></label>
-    <textarea id="quick" placeholder="PROJ-0012:API review:3&#10;Payroll:Fix export bug::Testing"></textarea>
-    <div class="hint">Task may be a TASK-id or a subject (an open task with that subject is reused, else created). Leave hours blank on one line to give it the rest of the 8 h.</div>
-    <div class="row"><button class="btn" data-ts="quick">Add these lines</button></div>
+    <label>Hrs</label><input type="number" id="f_hrs" step="0.25" min="0" inputmode="decimal">
+    <label>Project</label><select id="f_proj"></select>
+    <label>Task</label><select id="f_task"></select>
+    <label>New task subject</label><input id="f_newtask" placeholder="Type a new task subject (or pick a task above)">
+    <label>Activity</label><select id="f_act"></select>
+    <div class="row">
+      <button class="btn" id="ts_add">Add line</button>
+      <button class="btn pri" id="ts_save">Save</button>
+      <button class="btn" id="ts_submit">Submit for approval</button>
+    </div>
+    <div class="hint" id="ts_msg"></div>
   </section>
 
   <!-- ------------------------------------------------ otp -->
@@ -574,9 +580,20 @@ async function buildRows(entries, start, projects, budget, used = [], create = t
     const proj = resolveProject(e.project, projects);
     const task = await resolveTask(e.task, proj.value, used, create);
     used.push(task);
-    const nxt = addHours(t, e.hours);
+    let from, nxt;
+    if (e.from_time && e.to_time) {
+      const day = fmtDate(now());
+      const nt = s => s.length === 5 ? s + ":00" : String(s).slice(0, 8);
+      from = parseDt(`${day} ${nt(e.from_time)}`);
+      nxt = parseDt(`${day} ${nt(e.to_time)}`);
+      if (nxt <= from) nxt = new Date(nxt.getTime() + 86400000);
+    } else {
+      from = t;
+      nxt = addHours(t, e.hours);
+    }
+    const hours = Number(((nxt - from) / 3600000).toFixed(6));
     rows.push({
-      from_time: fmtDT(t), to_time: fmtDT(nxt), hours: Number(e.hours.toFixed(6)),
+      from_time: fmtDT(from), to_time: fmtDT(nxt), hours,
       project: proj.value, task, activity_type: e.activity || DEFAULT_ACTIVITY, _label: proj.label || "",
     });
     t = nxt;
@@ -623,7 +640,7 @@ async function submitFromTs(name, forCheckout) {
  *   opts.sub:   null | "show" | "submit" | "plan"
  *   opts.args:  ["project:task[:hours][:activity]", ...]
  */
-async function timesheet({ sub = null, args = [], dry = false, forCheckout = false } = {}) {
+async function timesheet({ sub = null, args = [], dry = false, forCheckout = false, entries: givenEntries = null } = {}) {
   await login();
   const [emp] = await employeeId();
   const doc = await todayTimesheet(emp);
@@ -654,7 +671,10 @@ async function timesheet({ sub = null, args = [], dry = false, forCheckout = fal
   const [projects, activities] = await Promise.all([myProjects(), activityTypes()]);
   const used = saved.map(r => r.task).filter(Boolean);
   let entries;
-  if (args.length) {
+  if (givenEntries) {
+    entries = givenEntries.map(e => Object.assign({}, e));
+    say("  using entered lines", DIM);
+  } else if (args.length) {
     entries = args.map(a => parseEntryArg(a, activities));
   } else if (sub === "plan") {
     try { entries = JSON.parse(C.plan || ""); if (!Array.isArray(entries)) throw new Error("not a JSON list"); }
@@ -765,7 +785,7 @@ const ACTIONS = {
   checkout: () => run("Check Out", checkout),
   status: () => run("Status", showStatus),
   otp: () => go("otp"),
-  timesheet: () => go("ts"),
+  timesheet: () => { go("ts"); run("Timesheet", tsLoad); },
 };
 
 $$("[data-act]").forEach(b => b.onclick = () => ACTIONS[b.dataset.act]());
@@ -774,19 +794,158 @@ $("#gear").onclick = () => go("settings");
 $("#clear").onclick = () => { $("#log").innerHTML = ""; };
 $("#otpcopy").onclick = () => { try { Native.copy(totp()); $("#otpmeta").textContent = "Copied"; } catch (e) {} };
 
-$$("[data-ts]").forEach(b => b.onclick = () => {
-  const dry = $("#dry").checked;
-  const kind = b.dataset.ts;
-  if (kind === "add") run("Timesheet", () => timesheet({ dry }));
-  if (kind === "show") run("Timesheet — show", () => timesheet({ sub: "show" }));
-  if (kind === "submit") run("Timesheet — submit", () => timesheet({ sub: "submit" }));
-  if (kind === "plan") run("Timesheet — saved plan", () => timesheet({ sub: "plan", dry }));
-  if (kind === "quick") {
-    const args = $("#quick").value.split("\n").map(s => s.trim()).filter(Boolean);
-    if (!args.length) { say("✗ type at least one line: project:task[:hours][:activity]", RED); return; }
-    run("Timesheet — quick entry", () => timesheet({ args, dry }));
+// ---------------------------------------------------------------- timesheet screen
+let TSCTX = null;
+let TS_PENDING = [];
+
+const dayAt = hhmm => {
+  const [h, m] = hhmm.split(":").map(Number);
+  const d = now(); d.setHours(h, m, 0, 0);
+  return d;
+};
+const tsMsg = m => { $("#ts_msg").textContent = m || ""; };
+
+async function tsContext() {
+  await login();
+  const [emp] = await employeeId();
+  const doc = await todayTimesheet(emp);
+  if (!doc) die("no timesheet for today — check in first (check-in creates it)");
+  const saved = savedRows(doc);
+  const done = loggedHours(doc);
+  const state = doc.workflow_state || doc.status;
+  const left = Number((MAX_HOURS - done).toFixed(4));
+  const first = (doc.time_logs || [])[0] || null;
+  let start = null;
+  if (saved.length) start = parseDt(saved[saved.length - 1].to_time);
+  else if (first && first.from_time) start = parseDt(first.from_time);
+  const [projects, activities] = await Promise.all([myProjects(), activityTypes()]);
+  const used = saved.map(r => r.task).filter(Boolean);
+  return { emp, doc, name: doc.name, state, saved, done, left, start, projects, activities, used, tasks: [] };
+}
+
+function tsSetTimes(start, budget) {
+  if (!start) { $("#f_from").value = ""; $("#f_to").value = ""; $("#f_hrs").value = ""; return; }
+  const avail = Math.max(0, Math.min(budget, (now() - start) / 3600000));
+  $("#f_from").value = hm(start);
+  $("#f_to").value = hm(addHours(start, avail));
+  $("#f_hrs").value = Math.round(avail * 100) / 100;
+}
+
+function tsChainForm() {
+  if (!TSCTX) return;
+  const remaining = Math.max(0, Number((TSCTX.left - TS_PENDING.reduce((a, e) => a + Number(e.hours || 0), 0)).toFixed(4)));
+  let start = TSCTX.start;
+  if (TS_PENDING.length) start = dayAt(TS_PENDING[TS_PENDING.length - 1].to_time);
+  tsSetTimes(start, remaining);
+}
+
+function tsSyncFromTimes() {
+  const f = $("#f_from").value, t = $("#f_to").value;
+  if (!f || !t) return;
+  let h = (dayAt(t) - dayAt(f)) / 3600000;
+  if (h < 0) h += 24;
+  $("#f_hrs").value = Math.round(h * 100) / 100;
+}
+
+function tsSyncToFromHours() {
+  const f = $("#f_from").value, h = Number($("#f_hrs").value);
+  if (!f || !(h > 0)) return;
+  $("#f_to").value = hm(addHours(dayAt(f), h));
+}
+
+function tsRender() {
+  const ctx = TSCTX;
+  if (!ctx) return;
+  $("#ts_info").textContent = `${ctx.name}  ·  state: ${ctx.state}  ·  logged: ${g(ctx.done)} of ${g(MAX_HOURS)} h`;
+  const plabel = pv => (ctx.projects.find(p => p.value === pv) || {}).label || "";
+  const rows = ctx.saved.map(r => ({ ...r, _pending: false }))
+    .concat(TS_PENDING.map(r => ({ ...r, _pending: true, _label: plabel(r.project) })));
+  $("#ts_rows").innerHTML = rows.length ? rows.map((r, i) => {
+    const ft = String(r.from_time || ""), tt = String(r.to_time || "");
+    const fh = ft.length > 11 ? ft.slice(11, 16) : ft, th = tt.length > 11 ? tt.slice(11, 16) : tt;
+    return `<div class="hint">${i + 1}. ${esc(fh)}–${esc(th)}  ${Number(r.hours || 0).toFixed(2)} h  ` +
+      `${esc(r.project || "")} ${esc(r._label || r.project_name || "")}  ${esc(r.task || "")}  ` +
+      `[${esc(r.activity_type || "")}]${r._pending ? "  (unsaved)" : ""}</div>`;
+  }).join("") : `<div class="hint">no lines logged yet</div>`;
+}
+
+function tsFillSelects() {
+  const ctx = TSCTX;
+  $("#f_proj").innerHTML = `<option value="">— choose —</option>` +
+    ctx.projects.map((p, i) => `<option value="${i}">${esc(p.value)}  ${esc(p.label || "")}</option>`).join("");
+  $("#f_act").innerHTML = ctx.activities.map(a =>
+    `<option ${a === DEFAULT_ACTIVITY ? "selected" : ""}>${esc(a)}</option>`).join("");
+  $("#f_task").innerHTML = `<option value="">— pick a project first —</option>`;
+  $("#f_newtask").value = "";
+}
+
+async function tsLoadTasks() {
+  const ctx = TSCTX;
+  const p = ctx && ctx.projects[$("#f_proj").value];
+  const sel = $("#f_task");
+  $("#f_newtask").value = "";
+  if (!p) { if (ctx) ctx.tasks = []; sel.innerHTML = `<option value="">— pick a project first —</option>`; return; }
+  sel.innerHTML = `<option value="">loading…</option>`;
+  const taken = [...ctx.used, ...TS_PENDING.filter(e => String(e.task).startsWith("TASK-")).map(e => e.task)];
+  try {
+    ctx.tasks = (await projectTasks(p.value, taken))
+      .filter(t => !(t.description || "").endsWith(", Submitted")).slice(0, 15);
+  } catch (e) { ctx.tasks = []; }
+  sel.innerHTML = `<option value="">— choose —</option>` +
+    ctx.tasks.map((t, i) => `<option value="${i}">${esc(t.value)}  ${esc(t.description || "")}</option>`).join("") +
+    `<option value="__new__">＋ New task (type below)</option>`;
+}
+
+async function tsLoad() {
+  TSCTX = await tsContext();
+  tsFillSelects();
+  tsRender();
+  tsChainForm();
+  tsMsg("");
+}
+
+function tsAddLine() {
+  const ctx = TSCTX;
+  if (!ctx) return;
+  const p = ctx.projects[$("#f_proj").value];
+  if (!p) return tsMsg("Choose a project.");
+  let task = $("#f_newtask").value.trim();
+  const tv = $("#f_task").value;
+  if (!task && tv && tv !== "__new__") task = ctx.tasks[Number(tv)].value;
+  if (!task) return tsMsg("Choose a task or type a new task subject.");
+  const from = $("#f_from").value, to = $("#f_to").value;
+  if (!from || !to) return tsMsg("Set From Time and To Time.");
+  const hrs = Number($("#f_hrs").value);
+  if (!(hrs > 0)) return tsMsg("Hrs must be greater than 0.");
+  TS_PENDING.push({ project: p.value, task, hours: hrs, activity: $("#f_act").value || DEFAULT_ACTIVITY, from_time: from, to_time: to });
+  tsRender();
+  tsChainForm();
+  tsMsg(`Added ${g(hrs)} h — ${p.value} / ${task}. Press Save to store.`);
+}
+
+async function tsSave(submitAfter) {
+  if (TS_PENDING.length) {
+    await timesheet({ entries: TS_PENDING });
+    TS_PENDING = [];
+  } else if (!submitAfter) {
+    say("  no new lines to save", DIM);
+    return;
   }
-});
+  if (submitAfter) await timesheet({ sub: "submit" });
+  TSCTX = await tsContext();
+  tsFillSelects();
+  tsRender();
+  tsChainForm();
+}
+
+$("#ts_add").onclick = () => tsAddLine();
+$("#ts_save").onclick = () => run("Timesheet — save", () => tsSave(false));
+$("#ts_submit").onclick = () => run("Timesheet — submit", () => tsSave(true));
+$("#f_from").onchange = tsSyncFromTimes;
+$("#f_to").onchange = tsSyncFromTimes;
+$("#f_hrs").oninput = tsSyncToFromHours;
+$("#f_proj").onchange = tsLoadTasks;
+$("#f_task").onchange = () => { if ($("#f_task").value !== "__new__") $("#f_newtask").value = ""; };
 
 $("#s_save").onclick = () => {
   const userChanged = $("#s_user").value.trim() !== C.user || $("#s_url").value.trim() !== C.url;

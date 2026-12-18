@@ -97,7 +97,7 @@
     <label>New task subject</label><input id="f_newtask" placeholder="Type a new task subject (or pick a task above)">
     <label>Activity</label><select id="f_act"></select>
     <div class="row">
-      <button class="btn" id="ts_add">Add line</button>
+      <button class="btn" id="ts_add">＋ Add row</button>
       <button class="btn pri" id="ts_save">Save</button>
       <button class="btn" id="ts_submit">Submit for approval</button>
     </div>
@@ -856,17 +856,33 @@ function tsSyncToFromHours() {
 function tsRender() {
   const ctx = TSCTX;
   if (!ctx) return;
-  $("#ts_info").textContent = `${ctx.name}  ·  state: ${ctx.state}  ·  logged: ${g(ctx.done)} of ${g(MAX_HOURS)} h`;
   const plabel = pv => (ctx.projects.find(p => p.value === pv) || {}).label || "";
-  const rows = ctx.saved.map(r => ({ ...r, _pending: false }))
-    .concat(TS_PENDING.map(r => ({ ...r, _pending: true, _label: plabel(r.project) })));
-  $("#ts_rows").innerHTML = rows.length ? rows.map((r, i) => {
+  const pendTotal = TS_PENDING.reduce((a, e) => a + Number(e.hours || 0), 0);
+  const total = Number((ctx.done + pendTotal).toFixed(4));
+  $("#ts_info").innerHTML = `${esc(ctx.name)}  ·  state: ${esc(ctx.state)}  ·  ` +
+    `logged: <b>${g(total)}</b> of ${g(MAX_HOURS)} h` +
+    (TS_PENDING.length ? ` <span class="yel">(${TS_PENDING.length} unsaved row${TS_PENDING.length > 1 ? "s" : ""})</span>` : "");
+  const line = (r, n, pending, delIdx) => {
     const ft = String(r.from_time || ""), tt = String(r.to_time || "");
     const fh = ft.length > 11 ? ft.slice(11, 16) : ft, th = tt.length > 11 ? tt.slice(11, 16) : tt;
-    return `<div class="hint">${i + 1}. ${esc(fh)}–${esc(th)}  ${Number(r.hours || 0).toFixed(2)} h  ` +
+    return `<div class="hint">${n}. ${esc(fh)}–${esc(th)}  ${Number(r.hours || 0).toFixed(2)} h  ` +
       `${esc(r.project || "")} ${esc(r._label || r.project_name || "")}  ${esc(r.task || "")}  ` +
-      `[${esc(r.activity_type || "")}]${r._pending ? "  (unsaved)" : ""}</div>`;
-  }).join("") : `<div class="hint">no lines logged yet</div>`;
+      `[${esc(r.activity_type || "")}]` +
+      (pending ? ` <button class="back" data-del="${delIdx}" style="padding:0 4px">✕</button>` : "") +
+      `</div>`;
+  };
+  let html = "";
+  ctx.saved.forEach((r, i) => { html += line(r, i + 1, false); });
+  TS_PENDING.forEach((r, i) => {
+    const rr = { ...r, _label: plabel(r.project) };
+    html += line(rr, ctx.saved.length + i + 1, true, i);
+  });
+  $("#ts_rows").innerHTML = html || `<div class="hint">no lines logged yet</div>`;
+  $$("#ts_rows [data-del]").forEach(b => b.onclick = () => {
+    TS_PENDING.splice(Number(b.dataset.del), 1);
+    tsRender();
+    tsChainForm();
+  });
 }
 
 function tsFillSelects() {
@@ -918,9 +934,13 @@ function tsAddLine() {
   const hrs = Number($("#f_hrs").value);
   if (!(hrs > 0)) return tsMsg("Hrs must be greater than 0.");
   TS_PENDING.push({ project: p.value, task, hours: hrs, activity: $("#f_act").value || DEFAULT_ACTIVITY, from_time: from, to_time: to });
+  $("#f_proj").value = "";
+  $("#f_task").innerHTML = `<option value="">— pick a project first —</option>`;
+  $("#f_newtask").value = "";
+  if (ctx) ctx.tasks = [];
   tsRender();
   tsChainForm();
-  tsMsg(`Added ${g(hrs)} h — ${p.value} / ${task}. Press Save to store.`);
+  tsMsg(`Row added: ${g(hrs)} h — ${p.value} / ${task}. Add another row or press Save.`);
 }
 
 async function tsSave(submitAfter) {
